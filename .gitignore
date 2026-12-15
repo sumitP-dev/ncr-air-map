@@ -1,0 +1,6 @@
+# keys: set these as secrets on the host, never commit them
+.env
+data/
+__pycache__/
+*.pyc
+.DS_Store

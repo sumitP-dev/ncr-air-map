@@ -1,0 +1,21 @@
+# Render Blueprint: New > Blueprint in the Render dashboard, pick this repository.
+services:
+  - type: web
+    name: ncr-air-map
+    runtime: docker
+    plan: free            # free sleeps after 15 min idle; "starter" stays on (add the disk below to keep history)
+    region: singapore     # closest Render region to Delhi
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: CPCB_API_KEY
+        sync: false       # Render asks for the value; it is stored as a secret, never in git
+      - key: FIRMS_MAP_KEY
+        sync: false
+      - key: WAQI_TOKEN
+        sync: false
+    # On the paid starter plan, uncomment to keep the station history across restarts and deploys:
+    # disk:
+    #   name: history
+    #   mountPath: /data
+    #   sizeGB: 1

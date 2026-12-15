@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delhi NCR air, live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="style.css" rel="stylesheet">
+</head>
+<body>
+<header>
+  <h1>Delhi NCR air, live</h1>
+  <form id="search" role="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search a place, sector or landmark, or type lat, lon" aria-label="Search a place in NCR">
+    <button type="submit">Search</button>
+    <button id="locate" type="button">My location</button>
+    <div id="results" hidden></div>
+  </form>
+  <p id="status">Loading the latest air-quality model run…</p>
+</header>
+
+<main>
+  <section id="stage">
+    <div id="map"></div>
+    <div id="basemap" role="group" aria-label="Base map">
+      <button type="button" data-m="map" aria-pressed="true">Map</button>
+      <button type="button" data-m="sat" aria-pressed="false">Satellite</button>
+    </div>
+    <div id="hover" hidden><i></i><span></span></div>
+    <div id="controls">
+      <div class="row">
+        <button id="play" type="button" aria-label="Play through hours">Play</button>
+        <input id="hour" type="range" min="0" max="72" value="24" aria-label="Hour">
+        <output id="when">—</output>
+      </div>
+      <div class="row wrap">
+        <label>Show
+          <select id="metric">
+            <option value="aqi">AQI (India)</option>
+            <option value="pm2_5">PM2.5</option>
+            <option value="pm10">PM10</option>
+            <option value="nitrogen_dioxide">NO₂</option>
+            <option value="sulphur_dioxide">SO₂</option>
+            <option value="carbon_monoxide">CO</option>
+            <option value="ozone">O₃</option>
+          </select>
+        </label>
+        <label class="chk"><input id="fuse" type="checkbox" checked> Station-corrected</label>
+        <label class="chk"><input id="lyr-grid" type="checkbox" checked> AQI grid</label>
+        <label class="chk"><input id="lyr-dline" type="checkbox" checked> District borders</label>
+        <label class="chk"><input id="lyr-dfill" type="checkbox"> District view</label>
+        <label class="chk"><input id="lyr-bld" type="checkbox" checked> Buildings</label>
+        <label class="chk"><input id="lyr-st" type="checkbox" checked> Stations</label>
+        <label class="chk"><input id="lyr-fire" type="checkbox" checked> Fires</label>
+        <label class="chk"><input id="lyr-wind" type="checkbox" checked> Wind</label>
+        <label>Height <input id="scale" type="range" min="5" max="120" value="40" aria-label="Column height"></label>
+        <button id="overview" type="button">Whole NCR</button>
+        <button id="delhi" type="button">Delhi</button>
+        <button id="punjab" type="button">Punjab–Haryana fires</button>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </section>
+
+  <aside id="panel">
+    <div id="place">
+      <p class="eyebrow" id="p-when">—</p>
+      <h2 id="p-name">Connaught Place</h2>
+      <p id="p-area" class="muted"></p>
+      <div class="big"><span id="p-aqi">—</span><span id="p-cat">—</span></div>
+      <p id="p-dom" class="muted">—</p>
+      <button id="see" type="button" class="primary">See it with and without pollution</button>
+    </div>
+
+    <h3>Health advice</h3>
+    <div id="health"></div>
+
+    <h3>Last 24 h and next 48 h</h3>
+    <svg id="trend" height="110" role="img" aria-label="AQI over time"></svg>
+
+    <h3>Weather here</h3>
+    <div id="weather"><p class="note">Loading weather…</p></div>
+    <svg id="wx-trend" height="96" role="img" aria-label="Temperature and rain over time"></svg>
+    <p class="note" id="wx-note"></p>
+
+    <h3 id="hist-h">Past 7 days, measured</h3>
+    <svg id="hist" height="96" role="img" aria-label="Measured AQI over the past 7 days"></svg>
+    <p id="hist-note" class="note"></p>
+
+    <h3>Pollutants here</h3>
+    <div id="pollutants"></div>
+
+    <h3>What's driving it now</h3>
+    <div id="signals"></div>
+
+    <h3>GRAP: Delhi's emergency action plan</h3>
+    <div id="grap"></div>
+
+    <div class="h3row">
+      <h3>Districts by AQI</h3>
+      <select id="dist-set" aria-label="Which districts to rank">
+        <option value="all">All NCR</option>
+        <option value="Delhi">Delhi</option>
+        <option value="Haryana">Haryana</option>
+        <option value="Uttar Pradesh">Uttar Pradesh</option>
+        <option value="Rajasthan">Rajasthan</option>
+      </select>
+    </div>
+    <div id="districts"></div>
+
+    <div class="h3row">
+      <h3>Across NCR</h3>
+      <select id="pl-set" aria-label="Which places to rank">
+        <option value="ncr">NCR cities</option>
+        <option value="delhi">Delhi localities</option>
+      </select>
+    </div>
+    <div id="places"></div>
+
+    <h3>Ground stations</h3>
+    <div id="stations"></div>
+
+    <details id="about">
+      <summary>Data sources and caveats</summary>
+      <ul>
+        <li><b>Coverage</b>: all of NCR (Delhi and the NCR districts of Haryana, Uttar Pradesh and Rajasthan) inside 26.6–30.1° N, 75.3–78.6° E. Delhi is on a 2 km grid; the rest of NCR on a 5 km grid.</li>
+        <li><b>AQI grid</b>: Open-Meteo Air Quality API (CAMS atmospheric model, which takes in satellite observations), hourly.</li>
+        <li><b>Station correction</b>: each fresh station (under 3 h old) gives the ratio of measured to modelled PM2.5 and PM10. Those ratios are spread with Gaussian weights (about 6 km reach), fading back to the raw model away from stations and over about 12 h into the past and forecast. The error figures under Ground stations test this by predicting each station from the others.</li>
+        <li><b>Stations</b>: the official CPCB real-time feed (data.gov.in) when <code>CPCB_API_KEY</code> is set, otherwise WAQI. CPCB publishes pollutant sub-indices; they are turned back into µg/m³ with the CPCB breakpoints and treated as 24 h means, so they are compared with the model's 24 h mean. WAQI values are US AQI numbers, converted with the US EPA breakpoints (pre-2024 PM2.5 table).</li>
+        <li><b>History and forecast correction</b>: the server records every station reading hourly in <code>data/history.db</code>. From the last 7 days it learns each station's typical model error (median ratio of measured to modelled PM2.5 and PM10). The forecast hours use that learned correction, blending from today's live correction near the current hour. It starts once a station has 12 matched hours of history.</li>
+        <li><b>Health advice</b>: the health statements are CPCB's for each AQI category; the suggested actions are general guidance, not medical advice.</li>
+        <li><b>GRAP</b>: stage thresholds and measures summarise the Commission for Air Quality Management's Graded Response Action Plan. The official stage is declared by CAQM from CPCB's daily Delhi AQI; this page shows which band the live data falls in. Check caqm.nic.in for the order in force.</li>
+        <li><b>With and without pollution</b>: satellite imagery (Esri World Imagery) with 3D buildings. The haze comes from estimated visibility: light extinction from PM2.5, PM10 and humidity (IMPROVE-style), turned into visual range with the Koschmieder relation, then applied by each point's distance from the camera. "Without pollution" uses the WHO 24-hour guideline levels (PM2.5 15, PM10 45 µg/m³) at the same humidity. It is an estimate for illustration, not a photograph. Satellite imagery shows a clear day whatever the hour.</li>
+        <li><b>Buildings</b>: OpenStreetMap footprints through OpenFreeMap, shown from zoom 13. Heights come from OSM tags; where none are tagged, a default height is used.</li>
+        <li><b>AQI</b>: India's National AQI (CPCB breakpoints) computed from model values: 24 h means for PM2.5, PM10, NO₂, SO₂ and 8 h means for CO, O₃. It will differ from official station AQI.</li>
+        <li><b>Station colours</b>: CPCB stations use India's AQI scale; WAQI stations use the US EPA scale.</li>
+        <li><b>Fires</b>: NASA FIRMS VIIRS (NOAA-20) hotspots from the last 48 h. "Upwind" means within 35° of the direction the wind is coming from at Delhi.</li>
+        <li><b>Wind</b>: Open-Meteo forecast, 10 m wind on a 0.5° grid from Punjab to west UP. Particles are sped up so the flow is visible.</li>
+        <li><b>Weather</b>: Open-Meteo forecast for the selected spot (best available models for India), the same 2 days back and 3 days ahead as the air-quality data. Mixing height is the depth of air that pollution mixes into. Ventilation index = mixing height × wind speed; below 6,000 m²/s is the usual threshold for poor dispersion.</li>
+        <li><b>Satellite</b>: Esri World Imagery (Maxar and other sources), up to about 30 cm detail in cities. It is a cloud-free mosaic, often months to a few years old, not a live picture of today's smog.</li>
+        <li><b>Districts</b>: boundaries from OpenStreetMap, simplified to about 300 m (<code>tools/build_districts.py</code>). OpenStreetMap maps Delhi as 10 districts, with Shahdara inside East and North East Delhi. Rajasthan's NCR area (Alwar and Bharatpur) appears as the districts carved from it in 2023, including Kotputli-Behror, part of which lies outside the original NCR. District AQI is the area-weighted mean of the map grid inside each boundary.</li>
+        <li><b>Search</b>: OpenStreetMap Nominatim, limited to the NCR area.</li>
+        <li>Sector shares such as "vehicles 21%" come from source-apportionment studies and emission inventories. No live feed measures them, so this map shows live signals rather than percentages.</li>
+      </ul>
+    </details>
+  </aside>
+</main>
+
+<div id="cmp" hidden role="dialog" aria-modal="true" aria-labelledby="cmp-title">
+  <div class="cmp-head">
+    <div>
+      <h2 id="cmp-title">—</h2>
+      <p id="cmp-sub" class="muted">—</p>
+    </div>
+    <div class="row">
+      <input id="cmp-hour" type="range" aria-label="Hour">
+      <output id="cmp-when">—</output>
+      <button id="cmp-close" type="button">Close</button>
+    </div>
+  </div>
+  <div id="cmp-stage">
+    <div id="cmpA" class="cmp-map"></div>
+    <div id="cmpB" class="cmp-map"></div>
+    <div id="cmp-bar" tabindex="0" role="slider" aria-label="Drag to compare" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span></span></div>
+    <div class="cmp-tag left"><b>With today's air</b><span id="cmp-a">—</span></div>
+    <div class="cmp-tag right"><b>Without pollution</b><span id="cmp-b">—</span></div>
+  </div>
+  <p class="cmp-foot">Drag the divider to compare. Drag the map to look around; right-drag or Ctrl-drag to tilt and turn. Haze is estimated from PM2.5, PM10 and humidity, not photographed.</p>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
