@@ -1396,6 +1396,71 @@ $('search').addEventListener('submit', async e => {
 });
 document.addEventListener('click', e => { if (!e.target.closest('#search')) $('results').hidden = true; });
 
+// ---------- voice search ----------
+// Uses the browser's speech recognition (Chrome, Edge, Safari). Indian English copes best with local
+// place names; "AQI in Sector 62 Noida" or "air quality near me" both work.
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+// Turn a spoken request into a search term: drop the question around the place name.
+function spokenPlace(t) {
+  return t.toLowerCase()
+    .replace(/[?.!।]+$/g, '')
+    .replace(/^(please\s+)?(show( me)?|search( for)?|find|check|tell me|go to|what('s| is)|how('s| is))\s+/, '')
+    .replace(/^(the\s+)?(current\s+)?(aqi|air quality( index)?|pollution( level)?|air)\s*(level\s*)?(in|at|of|for|near|around)?\s+/, '')
+    .replace(/\s+(right now|now|today|please)$/g, '')
+    .replace(/^(in|at|of|for|near)\s+/, '')
+    .trim();
+}
+if (SpeechRec && window.isSecureContext) {
+  const mic = $('mic');
+  let rec = null;
+  mic.hidden = false;
+  const stop = () => { mic.classList.remove('on'); mic.setAttribute('aria-label', 'Search by voice'); rec = null; };
+  mic.addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }   // second tap ends listening early
+    rec = new SpeechRec();
+    rec.lang = 'en-IN';
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    const before = $('q').value;
+    let final = '';
+    rec.onstart = () => {
+      mic.classList.add('on');
+      mic.setAttribute('aria-label', 'Stop listening');
+      $('q').value = ''; $('q').placeholder = 'Listening… say a place, e.g. "Sector 62 Noida"';
+      showResults([], 'Listening… say a place, a sector or "near me".');
+    };
+    rec.onresult = e => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        r.isFinal ? final += r[0].transcript : interim += r[0].transcript;
+      }
+      $('q').value = (final + interim).trim();
+    };
+    rec.onerror = e => {
+      const why = { 'not-allowed': 'Microphone access is blocked. Allow it in the browser’s site settings to search by voice.',
+        'service-not-allowed': 'Voice search is turned off in this browser.',
+        'no-speech': 'Didn’t hear anything. Tap the microphone and say a place.',
+        'audio-capture': 'No microphone found.',
+        'network': 'Voice search needs an internet connection.' }[e.error];
+      if (e.error !== 'aborted') showResults([], why || 'Voice search stopped: ' + e.error);
+    };
+    rec.onend = () => {
+      stop();
+      $('q').placeholder = 'Search a place, sector or landmark, or type lat, lon';
+      const said = final.trim();
+      if (!said) { if (!$('q').value) $('q').value = before; return; }
+      const place = spokenPlace(said);
+      if (!place || /^(me|my location|near me|here|around me|where i am|nearby)$/.test(place)) {
+        $('q').value = ''; $('results').hidden = true; $('locate').click(); return;
+      }
+      $('q').value = place;
+      $('search').requestSubmit();
+    };
+    try { rec.start(); } catch { stop(); }
+  });
+}
+
 // ---------- hover readout ----------
 const hover = $('hover');
 if (matchMedia('(pointer: fine)').matches) {
