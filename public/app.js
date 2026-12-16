@@ -420,6 +420,82 @@ const BUILDINGS = (color, minzoom) => ({
     'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
     'fill-extrusion-opacity': 0.92 } });
 
+// ---------- phone layout: bottom sheet and layers menu ----------
+const MOBILE = matchMedia('(max-width: 760px), (max-height: 500px) and (max-width: 1000px)');   // phones, portrait or landscape
+const LANDSCAPE = matchMedia('(max-height: 500px) and (orientation: landscape) and (max-width: 1000px)');   // side panel, no sheet
+let sheetState = 'peek';
+function peekHeight() {
+  // the sheet's peek shows the handle, place name and the big AQI number
+  const panel = $('panel'), big = $('place').querySelector('.big');   // relative, so the sheet's position doesn't matter
+  return Math.round(big.getBoundingClientRect().bottom - panel.getBoundingClientRect().top + panel.scrollTop + 12);
+}
+function layoutMobile() {
+  if (!MOBILE.matches) { document.documentElement.style.removeProperty('--peek'); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); return; }
+  if (LANDSCAPE.matches) { map.setPadding({ top: 10, bottom: $('controls').offsetHeight + 10, left: 0, right: 0 }); return; }
+  const peek = Math.max(118, Math.min(190, peekHeight()));
+  document.documentElement.style.setProperty('--peek', peek + 'px');
+  map.setPadding({ top: 40, bottom: peek + $('controls').offsetHeight + 10, left: 0, right: 0 });
+}
+function sheetTo(state) {
+  if (!MOBILE.matches || LANDSCAPE.matches) return;
+  sheetState = state;
+  const panel = $('panel');
+  panel.classList.toggle('half', state === 'half');
+  panel.classList.toggle('full', state === 'full');
+  if (state !== 'full') panel.scrollTop = 0;
+  $('sheet-handle').setAttribute('aria-label', state === 'full' ? 'Show the map' : 'Show more details');
+  $('sheet-handle').setAttribute('aria-expanded', String(state !== 'peek'));
+}
+function initSheet() {
+  const panel = $('panel'), zones = [$('sheet-handle'), $('place')];
+  let drag = null, suppressClick = false;
+  const offset = () => { const m = new DOMMatrixReadOnly(getComputedStyle(panel).transform); return m.m42; };
+  const start = e => {
+    if (!MOBILE.matches || LANDSCAPE.matches || e.target.closest('button:not(#sheet-handle), a, select, input')) return;
+    if (sheetState === 'full' && panel.scrollTop > 0 && e.currentTarget !== $('sheet-handle')) return;
+    drag = { y: e.clientY, base: offset(), t: performance.now(), moved: false, id: e.pointerId };
+    panel.classList.add('dragging');
+  };
+  const move = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dy) > 6) drag.moved = true;
+    if (!drag.moved) return;
+    const H = panel.offsetHeight, peek = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--peek')) || 150;
+    panel.style.transform = `translateY(${Math.max(0, Math.min(H - peek, drag.base + dy))}px)`;
+  };
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y, v = dy / Math.max(1, performance.now() - drag.t), moved = drag.moved;
+    panel.classList.remove('dragging'); panel.style.transform = '';
+    const H = panel.offsetHeight, pos = drag.base + dy;
+    drag = null;
+    if (!moved) return;                       // a tap: the click handlers below decide
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
+    if (v > 0.6) sheetTo(sheetState === 'full' && pos < H * 0.5 ? 'half' : 'peek');
+    else if (v < -0.6) sheetTo(sheetState === 'peek' && pos > H * 0.5 ? 'half' : 'full');
+    else sheetTo(pos < H * 0.22 ? 'full' : pos < H * 0.7 ? 'half' : 'peek');
+  };
+  for (const z of zones) {
+    z.addEventListener('pointerdown', e => { start(e); if (drag) z.setPointerCapture(e.pointerId); });
+    z.addEventListener('pointermove', move);
+    z.addEventListener('pointerup', end);
+    z.addEventListener('pointercancel', end);
+  }
+  // taps (and Enter/Space on the handle): peek -> half -> full -> peek; tapping the place header opens it
+  $('sheet-handle').addEventListener('click', () => { if (!suppressClick) sheetTo(sheetState === 'peek' ? 'half' : sheetState === 'half' ? 'full' : 'peek'); });
+  $('place').addEventListener('click', e => { if (MOBILE.matches && !suppressClick && sheetState === 'peek' && !e.target.closest('button, a')) sheetTo('half'); });
+  $('layers-btn').addEventListener('click', () => {
+    const open = $('controls').classList.toggle('open');
+    $('layers-btn').setAttribute('aria-expanded', String(open));
+    if (open) sheetTo('peek');
+  });
+  for (const q of [MOBILE, LANDSCAPE]) q.addEventListener('change', () => { $('panel').classList.remove('half', 'full'); sheetState = 'peek'; layoutMobile(); setTimeout(() => map.resize(), 50); });
+  addEventListener('resize', () => layoutMobile());
+  const ro = new ResizeObserver(() => layoutMobile());
+  ro.observe($('place')); ro.observe($('controls'));
+}
+
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
@@ -428,6 +504,10 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 if (location.hash === '#debug') window.__ncr = { map, S, CATS };   // test hook only
+initSheet();
+setTimeout(layoutMobile, 0);
+const foldCredits = m => m.once('load', () => { if (MOBILE.matches) m.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); });
+foldCredits(map);
 const pinEl = () => { const d = document.createElement('div'); d.className = 'pin'; return d; };
 const selMarker = new maplibregl.Marker({ element: pinEl() });
 
@@ -612,6 +692,7 @@ function initCompare() {
   const opts = { style: SAT_STYLE, center: [S.sel.lon, S.sel.lat], zoom: 15.3, pitch: 72, bearing: map.getBearing(), maxPitch: 75, antialias: true, attributionControl: { compact: true } };
   const A = new maplibregl.Map({ container: 'cmpA', ...opts });
   const B = new maplibregl.Map({ container: 'cmpB', ...opts });
+  foldCredits(A); foldCredits(B);
   const markers = [A, B].map(m => new maplibregl.Marker({ element: pinEl() }).setLngLat([S.sel.lon, S.sel.lat]).addTo(m));
   for (const m of [A, B]) m.on('load', () => m.addLayer(BUILDINGS(['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, '#cfc7b8', 60, '#e8e2d6'], 13.5)));
   const hz = [A, B].map(m => { const d = document.createElement('div'); d.className = 'haze'; m.getCanvasContainer().insertAdjacentElement('afterend', d); return d; });
@@ -882,9 +963,10 @@ function selectDistrict(k) {
   if (D.sel != null) map.setFeatureState({ source: 'districts', id: D.sel }, { sel: false });
   D.sel = k;
   map.setFeatureState({ source: 'districts', id: k }, { sel: true });
+  sheetTo('peek');
   const d = D.list[k];
   card?.remove(); dcard?.remove();
-  map.fitBounds([[d.bb[0], d.bb[1]], [d.bb[2], d.bb[3]]], { padding: { top: 330, bottom: 250, left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 1600 });
+  map.fitBounds([[d.bb[0], d.bb[1]], [d.bb[2], d.bb[3]]], { padding: MOBILE.matches ? { top: 260, bottom: 30, left: 20, right: 20 } : { top: 330, bottom: 250, left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 1600 });
   map.once('moveend', () => {
     const r = D.rows[k], at = r.worst && inPoly((d.bb[0] + d.bb[2]) / 2, (d.bb[1] + d.bb[3]) / 2, d) ? [(d.bb[1] + d.bb[3]) / 2, (d.bb[0] + d.bb[2]) / 2] : r.worst;
     if (!at) return;
@@ -1112,7 +1194,7 @@ function select(name, lat, lon, fly, opts = {}) {
   renderPlace(); renderPlaces(); updateCompare(); loadHistory();
   if (fly) {
     card?.remove();
-    map.flyTo({ center: [lon, lat], offset: [0, 170], zoom: Math.max(map.getZoom(), 13.5), pitch: 60, bearing: map.getBearing(), duration: 2000 });
+    map.flyTo({ center: [lon, lat], offset: [0, MOBILE.matches ? 0 : 170], zoom: Math.max(map.getZoom(), 13.5), pitch: 60, bearing: map.getBearing(), duration: 2000 });
     if (opts.card !== false) map.once('moveend', () => showCard());
   } else if (opts.card !== false) showCard();
   if (S.cfg.offline) return;
@@ -1178,6 +1260,7 @@ function cardDOM() {
 function showCard() {
   if (!S.fc || !$('cmp').hidden) return;
   card?.remove();
+  if (MOBILE.matches) { card = null; sheetTo('peek'); return; }   // on phones the bottom sheet is the card
   // The controls panel covers the bottom of the map, so open the card above the pin when space below is short.
   const y = map.project([S.sel.lon, S.sel.lat]).y, free = $('controls').offsetTop - y;
   card = new maplibregl.Popup({ maxWidth: '320px', offset: 16, className: 'aqi-card', focusAfterOpen: false, anchor: free < 360 && y > free ? 'bottom' : 'top' })

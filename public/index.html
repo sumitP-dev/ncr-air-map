@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0f14">
+<meta name="description" content="Live 3D air-quality map of Delhi NCR: AQI by area and district, CPCB stations, forecast, weather and health advice.">
 <title>Delhi NCR air, live</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c0f14'/%3E%3Crect x='6' y='16' width='5' height='10' rx='1' fill='%23f2d635'/%3E%3Crect x='13.5' y='9' width='5' height='17' rx='1' fill='%23f59b2c'/%3E%3Crect x='21' y='5' width='5' height='21' rx='1' fill='%23e5413b'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,8 +18,8 @@
   <h1>Delhi NCR air, live</h1>
   <form id="search" role="search" autocomplete="off">
     <input id="q" type="search" placeholder="Search a place, sector or landmark, or type lat, lon" aria-label="Search a place in NCR">
-    <button type="submit">Search</button>
-    <button id="locate" type="button">My location</button>
+    <button type="submit" class="d-only">Search</button>
+    <button id="locate" type="button" aria-label="My location"><svg class="m-only" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg><span class="d-only">My location</span></button>
     <div id="results" hidden></div>
   </form>
   <p id="status">Loading the latest air-quality model run…</p>
@@ -36,8 +38,9 @@
         <button id="play" type="button" aria-label="Play through hours">Play</button>
         <input id="hour" type="range" min="0" max="72" value="24" aria-label="Hour">
         <output id="when">—</output>
+        <button id="layers-btn" class="t-only" type="button" aria-expanded="false" aria-controls="layer-opts">Layers</button>
       </div>
-      <div class="row wrap">
+      <div class="row wrap" id="layer-opts">
         <label>Show
           <select id="metric">
             <option value="aqi">AQI (India)</option>
@@ -67,6 +70,7 @@
   </section>
 
   <aside id="panel">
+    <button id="sheet-handle" class="m-only" type="button" aria-label="Show more details"><span></span></button>
     <div id="place">
       <p class="eyebrow" id="p-when">—</p>
       <h2 id="p-name">Connaught Place</h2>
@@ -169,7 +173,7 @@
     <div class="cmp-tag left"><b>With today's air</b><span id="cmp-a">—</span></div>
     <div class="cmp-tag right"><b>Without pollution</b><span id="cmp-b">—</span></div>
   </div>
-  <p class="cmp-foot">Drag the divider to compare. Drag the map to look around; right-drag or Ctrl-drag to tilt and turn. Haze is estimated from PM2.5, PM10 and humidity, not photographed.</p>
+  <p class="cmp-foot">Drag the divider to compare. Drag the map to look around; right-drag, Ctrl-drag or two-finger drag to tilt and turn. Haze is estimated from PM2.5, PM10 and humidity, not photographed.</p>
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
