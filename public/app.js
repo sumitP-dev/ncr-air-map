@@ -447,40 +447,78 @@ function sheetTo(state) {
   $('sheet-handle').setAttribute('aria-expanded', String(state !== 'peek'));
 }
 function initSheet() {
-  const panel = $('panel'), zones = [$('sheet-handle'), $('place')];
+  const panel = $('panel');
   let drag = null, suppressClick = false;
-  const offset = () => { const m = new DOMMatrixReadOnly(getComputedStyle(panel).transform); return m.m42; };
-  const start = e => {
-    if (!MOBILE.matches || LANDSCAPE.matches || e.target.closest('button:not(#sheet-handle), a, select, input')) return;
-    if (sheetState === 'full' && panel.scrollTop > 0 && e.currentTarget !== $('sheet-handle')) return;
-    drag = { y: e.clientY, base: offset(), t: performance.now(), moved: false, id: e.pointerId };
-    panel.classList.add('dragging');
-  };
-  const move = e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dy = e.clientY - drag.y;
-    if (Math.abs(dy) > 6) drag.moved = true;
-    if (!drag.moved) return;
-    const H = panel.offsetHeight, peek = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--peek')) || 150;
-    panel.style.transform = `translateY(${Math.max(0, Math.min(H - peek, drag.base + dy))}px)`;
-  };
-  const end = e => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dy = e.clientY - drag.y, v = dy / Math.max(1, performance.now() - drag.t), moved = drag.moved;
+  const peekPx = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--peek')) || 150;
+  const stops = () => { const H = panel.offsetHeight; return { full: 0, half: Math.round(H * 0.45), peek: H - peekPx() }; };
+  const offset = () => new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42;
+  const setY = y => { const st = stops(); panel.style.transform = `translateY(${Math.max(0, Math.min(st.peek, y))}px)`; };
+  // Snap to the nearest stop, or to the next one in the direction of a quick flick.
+  const snap = (pos, v, moved) => {
+    const st = stops(), order = ['full', 'half', 'peek'], from = order.indexOf(sheetState);
+    let target;
+    if (v > 0.3 || (moved > 40 && v >= 0)) target = order.find(k => st[k] > pos + 8) || 'peek';          // pulled down
+    else if (v < -0.3 || (moved < -40 && v <= 0)) target = [...order].reverse().find(k => st[k] < pos - 8) || 'full';   // pushed up
+    else target = order.reduce((a, k) => Math.abs(st[k] - pos) < Math.abs(st[a] - pos) ? k : a, order[from]);
     panel.classList.remove('dragging'); panel.style.transform = '';
-    const H = panel.offsetHeight, pos = drag.base + dy;
-    drag = null;
-    if (!moved) return;                       // a tap: the click handlers below decide
+    sheetTo(target);
     suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
-    if (v > 0.6) sheetTo(sheetState === 'full' && pos < H * 0.5 ? 'half' : 'peek');
-    else if (v < -0.6) sheetTo(sheetState === 'peek' && pos > H * 0.5 ? 'half' : 'full');
-    else sheetTo(pos < H * 0.22 ? 'full' : pos < H * 0.7 ? 'half' : 'peek');
   };
-  for (const z of zones) {
-    z.addEventListener('pointerdown', e => { start(e); if (drag) z.setPointerCapture(e.pointerId); });
-    z.addEventListener('pointermove', move);
-    z.addEventListener('pointerup', end);
-    z.addEventListener('pointercancel', end);
+  const begin = (y, onHandle) => {
+    drag = { y0: y, y, base: offset(), mode: null, onHandle, samples: [[performance.now(), y]] };
+  };
+  const toSheet = y => { drag.mode = 'sheet'; drag.y0 = y; drag.base = offset(); panel.classList.add('dragging'); };   // y: where the sheet starts following
+  const follow = y => {
+    setY(drag.base + (y - drag.y0));
+    drag.samples.push([performance.now(), y]);
+    if (drag.samples.length > 6) drag.samples.shift();
+  };
+  const finish = () => {
+    if (!drag) return;
+    if (drag.mode === 'sheet') {
+      const a = drag.samples[0], b = drag.samples[drag.samples.length - 1];
+      snap(offset(), (b[1] - a[1]) / Math.max(16, b[0] - a[0]), offset() - drag.base);
+    }
+    drag = null;
+  };
+  const usable = t => MOBILE.matches && !LANDSCAPE.matches && !t.closest('input, select, textarea, .maplibregl-map');
+
+  // Touch: drag anywhere on the sheet. When the sheet is fully open, the content scrolls first and
+  // the sheet only follows a downward drag once the content is scrolled back to the top.
+  panel.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1 || !usable(e.target)) { drag = null; return; }
+    const t = e.touches[0];
+    begin(t.clientY, !!e.target.closest('#sheet-handle'));
+    drag.x0 = t.clientX;
+  }, { passive: true });
+  panel.addEventListener('touchmove', e => {
+    if (!drag || e.touches.length !== 1) return;
+    const t = e.touches[0], dy = t.clientY - drag.y0, dx = t.clientX - drag.x0;
+    if (!drag.mode) {
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+      if (Math.abs(dx) > Math.abs(dy)) { drag.mode = 'none'; return; }   // sideways: let lists and charts have it
+      if (drag.onHandle || sheetState !== 'full' || (panel.scrollTop <= 0 && dy > 0)) toSheet(drag.y0);   // count from the first touch
+      else drag.mode = 'scroll';
+    }
+    if (drag.mode === 'scroll' && panel.scrollTop <= 0 && t.clientY > drag.y) toSheet(t.clientY);   // scrolled to the top, keep pulling down
+    drag.y = t.clientY;
+    if (drag.mode === 'sheet') { e.preventDefault(); follow(t.clientY); }
+  }, { passive: false });
+  panel.addEventListener('touchend', finish);
+  panel.addEventListener('touchcancel', () => { if (drag?.mode === 'sheet') { panel.classList.remove('dragging'); panel.style.transform = ''; sheetTo(sheetState); } drag = null; });
+
+  // Mouse (narrow desktop windows): drag by the handle or the place header.
+  for (const z of [$('sheet-handle'), $('place')]) {
+    z.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || !usable(e.target) || e.target.closest('button:not(#sheet-handle), a')) return;
+      begin(e.clientY, true); z.setPointerCapture(e.pointerId);
+    });
+    z.addEventListener('pointermove', e => {
+      if (!drag || e.pointerType !== 'mouse') return;
+      if (!drag.mode && Math.abs(e.clientY - drag.y0) > 6) toSheet(e.clientY);
+      if (drag.mode === 'sheet') follow(e.clientY);
+    });
+    z.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') finish(); });
   }
   // taps (and Enter/Space on the handle): peek -> half -> full -> peek; tapping the place header opens it
   $('sheet-handle').addEventListener('click', () => { if (!suppressClick) sheetTo(sheetState === 'peek' ? 'half' : sheetState === 'half' ? 'full' : 'peek'); });
@@ -503,7 +541,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-if (location.hash === '#debug') window.__ncr = { map, S, CATS };   // test hook only
+if (location.hash === '#debug') window.__ncr = { map, S, CATS, sheetTo };   // test hook only
 initSheet();
 setTimeout(layoutMobile, 0);
 const foldCredits = m => m.once('load', () => { if (MOBILE.matches) m.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); });
