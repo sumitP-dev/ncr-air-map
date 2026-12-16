@@ -429,12 +429,19 @@ function peekHeight() {
   const panel = $('panel'), big = $('place').querySelector('.big');   // relative, so the sheet's position doesn't matter
   return Math.round(big.getBoundingClientRect().bottom - panel.getBoundingClientRect().top + panel.scrollTop + 12);
 }
+// Changing map padding mid-flight cancels the flight, so only apply real changes, and wait while it moves.
+function setPad(p) {
+  const cur = map.getPadding();
+  if (['top', 'bottom', 'left', 'right'].every(k => Math.abs((cur[k] || 0) - p[k]) < 2)) return;
+  if (map.isMoving()) { map.once('moveend', () => setPad(p)); return; }
+  map.setPadding(p);
+}
 function layoutMobile() {
-  if (!MOBILE.matches) { document.documentElement.style.removeProperty('--peek'); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); return; }
-  if (LANDSCAPE.matches) { map.setPadding({ top: 10, bottom: $('controls').offsetHeight + 10, left: 0, right: 0 }); return; }
+  if (!MOBILE.matches) { document.documentElement.style.removeProperty('--peek'); setPad({ top: 0, bottom: 0, left: 0, right: 0 }); return; }
+  if (LANDSCAPE.matches) { setPad({ top: 10, bottom: $('controls').offsetHeight + 10, left: 0, right: 0 }); return; }
   const peek = Math.max(118, Math.min(190, peekHeight()));
   document.documentElement.style.setProperty('--peek', peek + 'px');
-  map.setPadding({ top: 40, bottom: peek + $('controls').offsetHeight + 10, left: 0, right: 0 });
+  setPad({ top: 40, bottom: peek + $('controls').offsetHeight + 10, left: 0, right: 0 });
 }
 function sheetTo(state) {
   if (!MOBILE.matches || LANDSCAPE.matches) return;
@@ -1319,6 +1326,7 @@ function showResults(list, msg) {
 }
 function pick(r) {
   $('results').hidden = true;
+  $('q').blur();   // close the phone keyboard so the map and reading are visible
   $('q').value = shortName(r.name);
   select(shortName(r.name), r.lat, r.lon, true);
 }
@@ -1355,14 +1363,18 @@ $('search').addEventListener('submit', async e => {
     const lat = +m[1], lon = +m[2];
     if (!inBox(NCR_BOX, lat, lon)) return showResults([], 'Those coordinates are outside NCR (26.6–30.1° N, 75.3–78.6° E).');
     $('results').hidden = true;
+    $('q').blur();
     return select(null, lat, lon, true);
   }
-  if (q.length < 2) return;
+  if (!q) { $('q').focus(); return showResults([], 'Type a place first: a locality, sector, landmark or "lat, lon".'); }
+  if (q.length < 2) return showResults([], 'Type at least 2 letters.');
   if (S.cfg.offline) return showResults([], 'Search needs python3 server.py.');
   showResults([], 'Searching…');
   try {
-    const res = await getJSON('/api/geocode?q=' + encodeURIComponent(q));
-    if (!res.length) return showResults([], 'No match inside NCR. Try a locality, sector, landmark or "lat, lon".');
+    let res = await getJSON('/api/geocode?q=' + encodeURIComponent(q));
+    // Nominatim is strict about spelling and word order; fall back to the type-ahead index
+    if (!res.length && q.length >= 3) res = await getJSON('/api/suggest?q=' + encodeURIComponent(q)).catch(() => []);
+    if (!res.length) return showResults([], 'No match inside NCR. Check the spelling, or try a nearby locality, sector, landmark or "lat, lon".');
     if (res.length === 1) return pick(res[0]);
     showResults(res);
   } catch (err) { showResults([], 'Search failed: ' + err.message); }
