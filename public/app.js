@@ -1318,6 +1318,21 @@ function updateCard() { if (card) card.setDOMContent(cardDOM()); }
 const shortName = s => s.split(',').slice(0, 2).join(',').trim();
 const COORD = /^\s*(\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(\d{1,3}(?:\.\d+)?)\s*$/;
 let found = [], suggestTimer = 0, suggestId = 0;
+// Place suggestions: through the server (cached), or straight from Photon in the browser when the
+// server can't reach it (Photon limits some shared cloud addresses, such as Render's).
+async function suggestions(q) {
+  try { return await getJSON('/api/suggest?q=' + encodeURIComponent(q)); } catch {}
+  const d = await getJSON('https://photon.komoot.io/api/?' + new URLSearchParams({ q, bbox: '75.3,26.6,78.6,30.1', limit: 8, lang: 'en' }));
+  const seen = new Set(), out = [];
+  for (const f of d.features || []) {
+    const p = f.properties || {};
+    const name = [...new Set([p.name, p.district || p.locality, p.city || p.county, p.state].filter(Boolean))].join(', ');
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ name, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] });
+  }
+  return out.slice(0, 6);
+}
 function showResults(list, msg) {
   const box = $('results');
   found = list;
@@ -1348,7 +1363,7 @@ $('q').addEventListener('input', () => {
   suggestTimer = setTimeout(async () => {
     const my = ++suggestId;
     try {
-      const res = await getJSON('/api/suggest?q=' + encodeURIComponent(q));
+      const res = await suggestions(q);
       if (my !== suggestId || $('q').value.trim() !== q) return;
       res.length ? showResults(res) : showResults([], 'No suggestions yet. Press Enter for a full search.');
     } catch { /* suggestions are optional; Enter still runs a full search */ }
@@ -1373,7 +1388,7 @@ $('search').addEventListener('submit', async e => {
   try {
     let res = await getJSON('/api/geocode?q=' + encodeURIComponent(q));
     // Nominatim is strict about spelling and word order; fall back to the type-ahead index
-    if (!res.length && q.length >= 3) res = await getJSON('/api/suggest?q=' + encodeURIComponent(q)).catch(() => []);
+    if (!res.length && q.length >= 3) res = await suggestions(q).catch(() => []);
     if (!res.length) return showResults([], 'No match inside NCR. Check the spelling, or try a nearby locality, sector, landmark or "lat, lon".');
     if (res.length === 1) return pick(res[0]);
     showResults(res);
