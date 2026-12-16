@@ -144,6 +144,7 @@ def waqi_stations(token):
 
 
 _st_cache = {}
+_st_note = {"cpcb": None}   # last CPCB failure reason (keys redacted), shown in /api/config
 
 
 def station_list():
@@ -156,9 +157,11 @@ def station_list():
         try:
             out = ("cpcb", cpcb.stations(fetch, key))
             _st_cache["v"] = (time.time(),) + out
+            _st_note["cpcb"] = None
             return out
         except Exception as e:
             err = e
+            _st_note["cpcb"] = redact("%s: %s" % (type(e).__name__, e))[:200]
             print("CPCB fetch failed, falling back to WAQI: %s" % redact(e))
     if token:
         out = ("waqi", waqi_stations(token))
@@ -425,7 +428,8 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/config":
                 cp = os.environ.get("CPCB_API_KEY", "")
                 return self.send_json(200, {"waqi": bool(waqi), "firms": bool(firms), "cpcb": bool(cp),
-                                            "stations": bool(waqi or cp), "history": HIST.stats()})
+                                            "stations": bool(waqi or cp), "history": HIST.stats(),
+                                            "cpcb_error": _st_note["cpcb"]})
             if u.path == "/api/stations":
                 src, data = station_list()
                 return self.send_json(200, {"status": "ok", "source": src, "data": data})
