@@ -18,7 +18,6 @@
   <h1>Delhi NCR air, live</h1>
   <form id="search" role="search" autocomplete="off">
     <input id="q" type="search" enterkeyhint="search" autocapitalize="words" spellcheck="false" placeholder="Search a place, sector or landmark, or type lat, lon" aria-label="Search a place in NCR">
-    <button id="mic" type="button" aria-label="Search by voice" title="Search by voice" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21.5M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     <button id="go" type="submit" aria-label="Search"><svg class="m-only" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><span class="d-only">Search</span></button>
     <button id="locate" type="button" aria-label="My location"><svg class="m-only" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg><span class="d-only">My location</span></button>
     <div id="results" hidden></div>
@@ -148,7 +147,7 @@
         <li><b>Weather</b>: Open-Meteo forecast for the selected spot (best available models for India), the same 2 days back and 3 days ahead as the air-quality data. Mixing height is the depth of air that pollution mixes into. Ventilation index = mixing height × wind speed; below 6,000 m²/s is the usual threshold for poor dispersion.</li>
         <li><b>Satellite</b>: Esri World Imagery (Maxar and other sources), up to about 30 cm detail in cities. It is a cloud-free mosaic, often months to a few years old, not a live picture of today's smog.</li>
         <li><b>Districts</b>: boundaries from OpenStreetMap, simplified to about 300 m (<code>tools/build_districts.py</code>). OpenStreetMap maps Delhi as 10 districts, with Shahdara inside East and North East Delhi. Rajasthan's NCR area (Alwar and Bharatpur) appears as the districts carved from it in 2023, including Kotputli-Behror, part of which lies outside the original NCR. District AQI is the area-weighted mean of the map grid inside each boundary.</li>
-        <li><b>Search</b>: OpenStreetMap Nominatim, limited to the NCR area. Voice search uses your browser's own speech recognition; in Chrome and Edge the recording is sent to the browser maker (Google or Microsoft) to turn it into text. This site never receives the audio.</li>
+        <li><b>Search</b>: OpenStreetMap Nominatim, limited to the NCR area.</li>
         <li>Sector shares such as "vehicles 21%" come from source-apportionment studies and emission inventories. No live feed measures them, so this map shows live signals rather than percentages.</li>
       </ul>
     </details>

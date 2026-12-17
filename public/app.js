@@ -193,9 +193,18 @@ async function getJSON(url) {
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 120)}`);
   return r.json();
 }
-const omURL = (kind, q) => S.cfg.offline
-  ? (kind === 'aq' ? 'https://air-quality-api.open-meteo.com/v1/air-quality?' : 'https://api.open-meteo.com/v1/forecast?') + q
-  : `/api/om/${kind}?${q}`;
+// Open-Meteo through the server (cached for everyone), or straight from the browser when the server
+// can't reach it: Open-Meteo limits shared cloud addresses such as Render's, but each visitor's own
+// address has its own free allowance.
+const OM_DIRECT = { aq: 'https://air-quality-api.open-meteo.com/v1/air-quality?', wx: 'https://api.open-meteo.com/v1/forecast?' };
+async function omGet(kind, q) {
+  if (S.cfg.offline) return getJSON(OM_DIRECT[kind] + q);
+  try { return await getJSON(`/api/om/${kind}?${q}`); }
+  catch (err) {
+    if (/^4\d\d /.test(err.message) && !/^429 /.test(err.message)) throw err;   // a bad request fails the same way direct
+    return getJSON(OM_DIRECT[kind] + q);
+  }
+}
 
 function processLoc(loc) {
   const raw = {}, sub = {};
@@ -212,7 +221,7 @@ async function loadGrid(g) {
     latitude: pts.map(p => p[0]).join(','), longitude: pts.map(p => p[1]).join(','),
     hourly: [...POLL, ...EXTRA].join(','), past_days: 2, forecast_days: 3, timezone: 'Asia/Kolkata',
   });
-  const data = await getJSON(omURL('aq', q));
+  const data = await omGet('aq', q);
   return Array.isArray(data) ? data : [data];
 }
 async function loadModel() {
@@ -235,7 +244,7 @@ async function loadWind() {
     latitude: pts.map(p => p[0]).join(','), longitude: pts.map(p => p[1]).join(','),
     hourly: 'wind_speed_10m,wind_direction_10m,relative_humidity_2m', past_days: 2, forecast_days: 3, timezone: 'Asia/Kolkata',
   });
-  const data = await getJSON(omURL('wx', q));
+  const data = await omGet('wx', q);
   const list = Array.isArray(data) ? data : [data];
   S.windTimes = list[0].hourly.time;
   const r = Math.PI / 180;
@@ -1072,7 +1081,7 @@ function wxFor(lat, lon) {
     const [la, lo] = key.split(',');
     const q = new URLSearchParams({ latitude: la, longitude: lo, hourly: WX_VARS.join(','), daily: 'sunrise,sunset',
       past_days: 2, forecast_days: 3, timezone: 'Asia/Kolkata' });
-    getJSON(omURL('wx', q)).then(d => {
+    omGet('wx', q).then(d => {
       const h = d.hourly, idx = new Map(h.time.map((t, i) => [t, i]));
       WX.cache.set(key, { h, idx, daily: d.daily, elev: d.elevation });
       const { lat: sl, lon: so } = S.sel;
@@ -1396,70 +1405,6 @@ $('search').addEventListener('submit', async e => {
 });
 document.addEventListener('click', e => { if (!e.target.closest('#search')) $('results').hidden = true; });
 
-// ---------- voice search ----------
-// Uses the browser's speech recognition (Chrome, Edge, Safari). Indian English copes best with local
-// place names; "AQI in Sector 62 Noida" or "air quality near me" both work.
-const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-// Turn a spoken request into a search term: drop the question around the place name.
-function spokenPlace(t) {
-  return t.toLowerCase()
-    .replace(/[?.!।]+$/g, '')
-    .replace(/^(please\s+)?(show( me)?|search( for)?|find|check|tell me|go to|what('s| is)|how('s| is))\s+/, '')
-    .replace(/^(the\s+)?(current\s+)?(aqi|air quality( index)?|pollution( level)?|air)\s*(level\s*)?(in|at|of|for|near|around)?\s+/, '')
-    .replace(/\s+(right now|now|today|please)$/g, '')
-    .replace(/^(in|at|of|for|near)\s+/, '')
-    .trim();
-}
-if (SpeechRec && window.isSecureContext) {
-  const mic = $('mic');
-  let rec = null;
-  mic.hidden = false;
-  const stop = () => { mic.classList.remove('on'); mic.setAttribute('aria-label', 'Search by voice'); rec = null; };
-  mic.addEventListener('click', () => {
-    if (rec) { rec.stop(); return; }   // second tap ends listening early
-    rec = new SpeechRec();
-    rec.lang = 'en-IN';
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-    const before = $('q').value;
-    let final = '';
-    rec.onstart = () => {
-      mic.classList.add('on');
-      mic.setAttribute('aria-label', 'Stop listening');
-      $('q').value = ''; $('q').placeholder = 'Listening… say a place, e.g. "Sector 62 Noida"';
-      showResults([], 'Listening… say a place, a sector or "near me".');
-    };
-    rec.onresult = e => {
-      let interim = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        r.isFinal ? final += r[0].transcript : interim += r[0].transcript;
-      }
-      $('q').value = (final + interim).trim();
-    };
-    rec.onerror = e => {
-      const why = { 'not-allowed': 'Microphone access is blocked. Allow it in the browser’s site settings to search by voice.',
-        'service-not-allowed': 'Voice search is turned off in this browser.',
-        'no-speech': 'Didn’t hear anything. Tap the microphone and say a place.',
-        'audio-capture': 'No microphone found.',
-        'network': 'Voice search needs an internet connection.' }[e.error];
-      if (e.error !== 'aborted') showResults([], why || 'Voice search stopped: ' + e.error);
-    };
-    rec.onend = () => {
-      stop();
-      $('q').placeholder = 'Search a place, sector or landmark, or type lat, lon';
-      const said = final.trim();
-      if (!said) { if (!$('q').value) $('q').value = before; return; }
-      const place = spokenPlace(said);
-      if (!place || /^(me|my location|near me|here|around me|where i am|nearby)$/.test(place)) {
-        $('q').value = ''; $('results').hidden = true; $('locate').click(); return;
-      }
-      $('q').value = place;
-      $('search').requestSubmit();
-    };
-    try { rec.start(); } catch { stop(); }
-  });
-}
 
 // ---------- hover readout ----------
 const hover = $('hover');
