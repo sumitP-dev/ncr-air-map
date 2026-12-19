@@ -120,6 +120,8 @@ button.primary:hover{background:#ffb04d}
 .card-btns{display:flex;gap:6px;margin-top:10px}
 .card-btns button{flex:1;font-size:13px;min-height:38px;padding:6px 8px}
 .card-btns .primary{margin:0;width:auto}
+.card-btns button:last-child:not(.primary){flex:0 0 auto}
+#share{margin-top:8px;width:100%;min-height:40px}
 
 /* health, GRAP, history */
 #health .say{margin:0;padding:2px 0 2px 10px;border-left:4px solid;font-size:14px}

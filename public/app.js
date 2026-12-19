@@ -70,6 +70,22 @@ const S = {
   playing: null,
 };
 
+// ---------- shareable links ----------
+// The URL hash records the view, so a copied link opens the same spot, hour and layers:
+// #at=28.6315,77.2167&z=13.5&h=2026-12-19T14:00&show=pm2_5&map=sat&name=Connaught%20Place
+// Without h the link always shows the current hour; with it, that exact hour if it is still in range.
+function readLink(hash = location.hash) {
+  const p = new URLSearchParams(hash.slice(1)), o = {};
+  const at = (p.get('at') || '').split(',').map(Number);
+  if (at.length === 2 && at.every(Number.isFinite) && inBox(NCR_BOX, at[0], at[1])) { o.lat = at[0]; o.lon = at[1]; }
+  const z = +p.get('z'); if (z >= 5 && z <= 19) o.zoom = z;
+  const h = p.get('h'); if (/^\d{4}-\d\d-\d\dT\d\d:00$/.test(h || '')) o.hour = h;
+  const m = p.get('show'); if (m && [...document.querySelectorAll('#metric option')].some(x => x.value === m)) o.metric = m;
+  const b = p.get('map'); if (b === 'sat' || b === 'map') o.map = b;
+  const n = (p.get('name') || '').trim().slice(0, 80); if (n) o.name = n;
+  return o;
+}
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cat = v => CATS.find(c => Math.round(v) <= c[0]);
@@ -77,6 +93,11 @@ const fmt = (v, d = 0) => v == null || isNaN(v) ? '—' : v.toFixed(d);
 const status = (msg, err) => { const el = $('status'); el.textContent = msg; el.className = err ? 'err' : ''; };
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const inBox = (b, lat, lon) => lat >= b.s && lat <= b.n && lon >= b.w && lon <= b.e;
+// the view from a shared link (see readLink)
+const LINK = readLink();
+if (LINK.lat != null) S.sel = { name: LINK.name || `${LINK.lat.toFixed(4)}° N, ${LINK.lon.toFixed(4)}° E`, lat: LINK.lat, lon: LINK.lon };
+if (LINK.metric) { S.metric = LINK.metric; document.getElementById('metric').value = LINK.metric; }
+if (LINK.map) try { localStorage.setItem('basemap', LINK.map); } catch {}
 
 function subIndex(v, c) {
   if (v == null || isNaN(v)) return null;
@@ -232,7 +253,7 @@ async function loadModel() {
   S.nowIdx = Math.max(0, S.times.indexOf(istHour()));
   S.start = Math.max(0, S.nowIdx - 24);
   S.end = Math.min(S.times.length - 1, S.nowIdx + 48);
-  if (!S.modelLoaded) S.t = S.nowIdx;
+  if (!S.modelLoaded) { const i = LINK.hour ? S.times.indexOf(LINK.hour) : -1; S.t = i >= S.start && i <= S.end ? i : S.nowIdx; }
   S.t = Math.min(Math.max(S.t, S.start), S.end);
   S.modelLoaded = true;
   for (const id of ['hour', 'cmp-hour']) { const h = $(id); h.min = S.start; h.max = S.end; h.value = S.t; }
@@ -553,7 +574,8 @@ function initSheet() {
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-  center: [77.05, 28.35], zoom: 7.6, pitch: 52, bearing: -12, maxPitch: 75, antialias: true,
+  center: LINK.lat != null ? [LINK.lon, LINK.lat] : [77.05, 28.35], zoom: LINK.lat != null ? LINK.zoom ?? 13.5 : 7.6,
+  pitch: LINK.lat != null ? 60 : 52, bearing: -12, maxPitch: 75, antialias: true,
   attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
@@ -714,6 +736,7 @@ function startParticles() {
 let BASE_LAYERS = [];
 function setBasemap(mode) {
   const sat = mode === 'sat';
+  S.base = mode;
   try { localStorage.setItem('basemap', mode); } catch {}
   document.querySelectorAll('#basemap button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
   if (!map.getLayer('sat-main')) return;
@@ -1245,7 +1268,7 @@ function select(name, lat, lon, fly, opts = {}) {
   S.sel = { name: name || (near[1] < 1 ? near[0] : `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`), lat, lon, info: null, looking: !name && !S.cfg.offline, station: opts.station || null };
   selMarker.setLngLat([lon, lat]);
   if (map.getSource('grid')) selMarker.addTo(map);
-  renderPlace(); renderPlaces(); updateCompare(); loadHistory();
+  renderPlace(); renderPlaces(); updateCompare(); loadHistory(); writeLink();
   if (fly) {
     card?.remove();
     map.flyTo({ center: [lon, lat], offset: [0, MOBILE.matches ? 0 : 170], zoom: Math.max(map.getZoom(), 13.5), pitch: 60, bearing: map.getBearing(), duration: 2000 });
@@ -1256,7 +1279,7 @@ function select(name, lat, lon, fly, opts = {}) {
   getJSON(`/api/reverse?lat=${lat}&lon=${lon}`).then(info => {
     if (my !== lookupId) return;
     S.sel.info = info; S.sel.looking = false;
-    if (!name && (info.area || info.city)) S.sel.name = info.area || info.city;
+    if (!name && (info.area || info.city)) { S.sel.name = info.area || info.city; writeLink(); }
     renderPlace(); renderPlaces(); updateCard(); updateCompare();
   }).catch(() => { if (my === lookupId) { S.sel.looking = false; updateCard(); } });
 }
@@ -1307,7 +1330,8 @@ function cardDOM() {
   const b1 = el('button', 'primary', 'With and without pollution'); b1.type = 'button'; b1.onclick = openCompare;
   const b2 = el('button', null, 'All details'); b2.type = 'button';
   b2.onclick = () => { $('place').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'start' }); $('see').focus({ preventScroll: true }); };
-  row.append(b1, b2);
+  const b3 = el('button', null, 'Share'); b3.type = 'button'; b3.onclick = () => share(b3);
+  row.append(b1, b2, b3);
   root.append(row);
   return root;
 }
@@ -1440,15 +1464,15 @@ $('locate').addEventListener('click', () => {
 });
 
 // ---------- controls ----------
-const setHour = t => { S.t = t; renderAll(); };
+const setHour = t => { S.t = t; renderAll(); if (!S.playing) writeLink(); };
 $('hour').addEventListener('input', e => setHour(+e.target.value));
 $('cmp-hour').addEventListener('input', e => setHour(+e.target.value));
 $('play').addEventListener('click', () => {
-  if (S.playing) { clearInterval(S.playing); S.playing = null; $('play').textContent = 'Play'; return; }
+  if (S.playing) { clearInterval(S.playing); S.playing = null; $('play').textContent = 'Play'; writeLink(); return; }
   $('play').textContent = 'Pause';
   S.playing = setInterval(() => setHour(S.t >= S.end ? S.start : S.t + 1), 600);
 });
-$('metric').addEventListener('change', e => { S.metric = e.target.value; renderLegend(); renderMap(); });
+$('metric').addEventListener('change', e => { S.metric = e.target.value; renderLegend(); renderMap(); writeLink(); });
 $('fuse').addEventListener('change', e => { S.fuse = e.target.checked; status('Recomputing…'); setTimeout(() => { computeFields(); renderLegend(); renderAll(); status(S.fuse ? 'Showing the station-corrected map.' : 'Showing the raw model.'); }, 20); });
 $('scale').addEventListener('input', e => {
   S.scale = +e.target.value;
@@ -1458,7 +1482,7 @@ $('scale').addEventListener('input', e => {
 });
 const vis = (layer, on) => map.getLayer(layer) && map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none');
 $('lyr-grid').addEventListener('change', e => { vis('grid', e.target.checked); vis('grid-flat', e.target.checked); });
-document.querySelectorAll('#basemap button').forEach(b => b.addEventListener('click', () => setBasemap(b.dataset.m)));
+document.querySelectorAll('#basemap button').forEach(b => b.addEventListener('click', () => { setBasemap(b.dataset.m); writeLink(); }));
 $('lyr-bld').addEventListener('change', e => vis('buildings', e.target.checked));
 $('lyr-dline').addEventListener('change', e => vis('dist-line', e.target.checked));
 $('lyr-dfill').addEventListener('change', e => {
@@ -1497,6 +1521,52 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('cmp').
 const trendObserver = new ResizeObserver(() => S.fc && renderTrend());
 trendObserver.observe($('trend'));
 
+// ---------- link + share ----------
+function linkHash() {
+  const { lat, lon, name } = S.sel, p = [`at=${lat.toFixed(4)},${lon.toFixed(4)}`, `z=${map.getZoom().toFixed(1)}`];
+  if (S.times[S.t] && S.t !== S.nowIdx) p.push('h=' + S.times[S.t]);
+  if (S.metric !== 'aqi') p.push('show=' + S.metric);
+  if (S.base === 'sat') p.push('map=sat');
+  if (name && !name.includes('° N')) p.push('name=' + encodeURIComponent(name));
+  return '#' + p.join('&');
+}
+let linkTimer = 0;
+// replaceState keeps the address bar current without filling the Back history.
+function writeLink() {
+  clearTimeout(linkTimer);
+  linkTimer = setTimeout(() => { try { history.replaceState(null, '', linkHash()); } catch {} }, 300);
+}
+// After the first visit the address follows the map as it moves, but only once someone has picked a spot.
+map.on('moveend', () => { if (location.hash.startsWith('#at=')) writeLink(); });
+async function share(btn) {
+  if (!S.fc) return;
+  const url = location.origin + location.pathname + linkHash(), { lat, lon, name } = S.sel;
+  const st = measuredSel(), v = st && st.scale === 'in' ? st.aqi : sample(lat, lon, S.t, 'aqi'), k = cat(v ?? 0);
+  const when = S.t === S.nowIdx ? 'now' : `${S.t > S.nowIdx ? 'forecast for' : 'on'} ${timeLabel(S.times[S.t])}`;
+  const text = `Air quality at ${name}: AQI ${fmt(v)} (${k[1]}) ${when}.`;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Delhi NCR air, live', text, url }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }   // closed the share sheet: nothing to do
+  }
+  try {
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    const was = btn.textContent;
+    btn.textContent = 'Link copied'; setTimeout(() => { btn.textContent = was; }, 2000);
+    status('Link copied. Paste it anywhere to share this view.');
+  } catch { window.prompt('Copy this link:', url); }
+}
+$('share').addEventListener('click', e => share(e.currentTarget));
+// A link pasted into an open tab
+window.addEventListener('hashchange', () => {
+  const L = readLink();
+  const m = L.metric || 'aqi';   // what the link leaves out goes back to the defaults: AQI, now
+  if (m !== S.metric) { S.metric = m; $('metric').value = m; renderLegend(); renderMap(); }
+  if (L.map) setBasemap(L.map);
+  const i = L.hour ? S.times.indexOf(L.hour) : S.nowIdx;
+  S.t = i >= S.start && i <= S.end ? i : S.nowIdx; $('hour').value = S.t; renderAll();
+  if (L.lat != null) select(L.name || null, L.lat, L.lon, true);
+});
+
 // ---------- boot / refresh ----------
 async function refresh() {
   const errs = [];
@@ -1521,6 +1591,10 @@ async function refresh() {
 (async () => {
   await Promise.all([loadConfig(), loadDistricts().catch(e => console.warn('districts:', e.message))]);
   await refresh();
+  if (LINK.lat != null) {
+    mapReady.then(() => select(LINK.name || null, LINK.lat, LINK.lon, false));
+    if (LINK.hour && S.times[S.t] !== LINK.hour) status('The hour in this link has passed out of the 72-hour window, so the map shows now.');
+  }
   setInterval(refresh, REFRESH_MS);
 })();
 }
