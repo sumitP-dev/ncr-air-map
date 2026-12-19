@@ -55,6 +55,14 @@ def us_to_conc(aqi, key):
     return cl + (aqi - il) / (ih - il) * (ch - cl)
 
 
+def parse_time(iso):
+    """Seconds since the epoch for a station's ISO time (0 if missing)."""
+    try:
+        return datetime.datetime.fromisoformat(iso).timestamp()
+    except (TypeError, ValueError):
+        return 0
+
+
 def in_box(lat, lon):
     s, w, n, e = NCR_BOX
     return s <= lat <= n and w <= lon <= e

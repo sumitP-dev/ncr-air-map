@@ -144,6 +144,7 @@ def waqi_stations(token):
 
 
 _st_cache = {}
+CPCB_MIN_STATIONS = int(os.environ.get("CPCB_MIN_STATIONS", "10"))   # NCR has about 80 CPCB monitors
 _st_note = {"cpcb": None}   # last CPCB failure reason (keys redacted), shown in /api/config
 
 
@@ -156,6 +157,12 @@ def station_list():
     if key:
         try:
             out = ("cpcb", cpcb.stations(fetch, key))
+            # data.gov.in sometimes answers "ok" with only part of India loaded (e.g. one state and no
+            # NCR at all). Too few recent NCR monitors counts as a failure, so WAQI takes over.
+            recent = [s for s in out[1] if time.time() - cpcb.parse_time(s["time"]) < 3 * 3600]
+            if len(recent) < CPCB_MIN_STATIONS:
+                raise RuntimeError("feed has only %d NCR stations updated in the last 3 h (of %d listed)"
+                                   % (len(recent), len(out[1])))
             _st_cache["v"] = (time.time(),) + out
             _st_note["cpcb"] = None
             return out
